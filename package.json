@@ -1,0 +1,19 @@
+{
+  "name": "amazon-profit-check",
+  "version": "1.0.0",
+  "description": "Shows an Amazon seller the real profit of each product, from the reports Seller Central already offers",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "amazon-profit-check": "cli.mjs"
+  },
+  "scripts": {
+    "demo": "node demo/make-data.mjs",
+    "check": "node cli.mjs demo/settlement-1.txt demo/settlement-2.txt demo/product-costs.csv demo/advertised-products.csv demo/search-terms.csv",
+    "start": "node serve.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
