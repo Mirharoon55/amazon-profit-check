@@ -44,6 +44,10 @@ node cli.mjs settlement.txt product-costs.csv advertised-products.csv --json
 
 The last line gives the result as JSON. An assistant such as Claude Code can run it and answer questions like "Which product should I stop advertising?" from exact numbers.
 
+## As a workbook
+
+The same calculation for Excel and Google Sheets, with formulas you can follow: [Amazon Profit per Product](https://aiconcepts2.gumroad.com/l/amazon-profit-per-product) ($15). The page and this code stay free.
+
 ## What it does not do
 
 - It has been tried with made-up files that follow Amazon's format, not yet with the files of a real seller. If your file is refused or a number looks wrong, please open an issue with the column names, without your data.
