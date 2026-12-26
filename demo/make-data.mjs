@@ -41,6 +41,11 @@ const settlements = [
   { id: '90000000002', from: '2026-12-06', to: '2026-12-20', lines: [], reserve: [58830, -73440] },
 ];
 
+// Four things for the checks to find. `extra` keeps the totals of the shop as they were: it is taken off the storage fee.
+const remeasured = { sku: 'JAR-SPICE-6', from: 70, more: 125 };
+const refunds = [];
+let extra = 0;
+
 for (const p of products) {
   for (let i = 0; i < p.orders; i++) {
     const half = i < p.orders * 0.44 ? 0 : 1;
@@ -53,14 +58,21 @@ for (const p of products) {
     add('Order', 'ItemPrice', 'Tax', tax);
     add('Order', 'ItemWithheldTax', 'MarketplaceFacilitatorTax-Principal', -tax);
     add('Order', 'ItemFees', 'Commission', -commission);
-    add('Order', 'ItemFees', 'FBAPerUnitFulfillmentFee', -p.fba * quantity);
+    const more = p.sku === remeasured.sku && i >= remeasured.from ? remeasured.more * quantity : 0;
+    extra += more;
+    add('Order', 'ItemFees', 'FBAPerUnitFulfillmentFee', -p.fba * quantity - more);
     if (random() < 0.06) add('Order', 'Promotion', 'Principal', -Math.round(price * 0.1), { 'promotion-id': 'WINTER-10' });
     if (random() < p.returns) {
       add('Refund', 'ItemPrice', 'Principal', -price);
       add('Refund', 'ItemPrice', 'Tax', -tax);
       add('Refund', 'ItemWithheldTax', 'MarketplaceFacilitatorTax-Principal', tax);
+      const nth = refunds.push({ order: base['order-id'], sku: p.sku, name: p.name, quantity, date: settlements[half].to });
+      const fee = Math.round(commission * 0.2);
+      if (nth === 24) { extra += commission - fee; continue; } // Amazon kept the commission
+      const tooMuch = nth === 31 ? fee : 0;
+      extra += tooMuch;
       add('Refund', 'ItemFees', 'Commission', commission);
-      add('Refund', 'ItemFees', 'RefundCommission', -Math.round(commission * 0.2));
+      add('Refund', 'ItemFees', 'RefundCommission', -fee - tooMuch);
     }
   }
 }
@@ -73,7 +85,7 @@ settlements.forEach((s, i) => {
   const add = (transaction, type, description, amount) => s.lines.push({ 'transaction-type': transaction, 'amount-type': type, 'amount-description': description, amount });
   add('ServiceFee', 'Cost of Advertising', 'TransactionTotalAmount', -adParts[i]);
   if (i === 0) add('other-transaction', 'other-transaction', 'Subscription Fee', -3999);
-  if (i === 1) add('other-transaction', 'other-transaction', 'Storage Fee', -18764);
+  if (i === 1) add('other-transaction', 'other-transaction', 'Storage Fee', -18764 + extra);
   add('other-transaction', 'other-transaction', 'Previous Reserve Amount Balance', s.reserve[0]);
   add('other-transaction', 'other-transaction', 'Current Reserve Amount', s.reserve[1]);
 
@@ -96,6 +108,14 @@ write('search-terms.csv', ['Campaign Name,Customer Search Term,Impressions,Click
     const p = products.find((product) => product.sku === sku);
     return `"${p.name}",${term},${clicks * 210},${clicks},${usd(clicks * cpc)},${usd(orders * p.price)},${orders}`;
   })]);
+
+// All refunded products came back, except three. Amazon paid for one of these.
+const lost = [4, 15, 29], paidFor = 15;
+write('customer-returns.csv', ['return-date,order-id,sku,asin,fnsku,product-name,quantity,fulfillment-center-id,detailed-disposition,reason,status,license-plate-number,customer-comments',
+  ...refunds.filter((_, i) => !lost.includes(i + 1)).map((r) => `${r.date}T10:00:00+00:00,${r.order},${r.sku},,,"${r.name}",${r.quantity},XXX1,SELLABLE,UNWANTED_ITEM,Unit returned to inventory,,`)]);
+const paid = refunds[paidFor - 1];
+write('reimbursements.csv', ['approval-date,reimbursement-id,case-id,amazon-order-id,reason,sku,fnsku,asin,product-name,condition,currency-unit,amount-per-unit,amount-total,quantity-reimbursed-cash,quantity-reimbursed-inventory,quantity-reimbursed-total,original-reimbursement-id,original-reimbursement-type',
+  `2026-12-19T10:00:00+00:00,80000000001,,${paid.order},CustomerReturn,${paid.sku},,,"${paid.name}",Sellable,USD,5.10,${usd(510 * paid.quantity)},${paid.quantity},0,${paid.quantity},,`]);
 
 function write(name, lines) {
   writeFileSync(new URL(name, import.meta.url), `${lines.join('\n')}\n`);

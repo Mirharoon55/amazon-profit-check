@@ -4,11 +4,11 @@ import { readFileSync } from 'node:fs';
 import { decode, moneyReader, readTable } from '../src/table.mjs';
 import { readFile } from '../src/files.mjs';
 import { analyse } from '../src/profit.mjs';
-import { costSheet, reportCsv, reportHtml } from '../src/page.mjs';
+import { checksCsv, costSheet, reportCsv, reportHtml } from '../src/page.mjs';
 
 const demo = (name) => readFile(name, decode(readFileSync(new URL(`../demo/${name}`, import.meta.url))));
 const settlements = () => [demo('settlement-1.txt'), demo('settlement-2.txt')];
-const everything = () => [...settlements(), demo('product-costs.csv'), demo('advertised-products.csv'), demo('search-terms.csv')];
+const everything = () => [...settlements(), demo('product-costs.csv'), demo('advertised-products.csv'), demo('search-terms.csv'), demo('customer-returns.csv'), demo('reimbursements.csv')];
 const sum = (list) => list.reduce((total, n) => total + n, 0);
 const addsUp = (r) => assert.equal(r.paid + sum(r.bridge.map((s) => s.amount)), r.profit);
 
@@ -135,4 +135,83 @@ test('text from a file can neither add HTML to the page nor a formula to the spr
 
 test('the example files are the ones the script writes', () => {
   assert.equal(sum(demo('advertised-products.csv').spend.map((s) => s.amount)), sum(demo('search-terms.csv').terms.map((t) => t.spend)));
+});
+
+// rows: [transaction, order, type, description, amount, quantity, sku, shipped by, marketplace]
+function shop(rows, { currency = 'USD', date = '2026-12-01' } = {}) {
+  const heads = 'settlement-id\tsettlement-start-date\tsettlement-end-date\ttotal-amount\tcurrency\ttransaction-type\torder-id\tmarketplace-name\tamount-type\tamount-description\tamount\tfulfillment-id\tposted-date\tsku\tquantity-purchased';
+  const total = sum(rows.map((r) => Math.round(r[4] * 100))) / 100;
+  return readFile('s.txt', [heads, `1\t2026-12-01\t2026-12-14\t${total}\t${currency}`,
+    ...rows.map(([t, order, type, d, amount, q = '', sku = 'MUG', by = 'AFN', place = 'Amazon.com']) => `1\t\t\t\t\t${t}\t${order}\t${place}\t${type}\t${d}\t${amount}\t${by}\t${date}\t${sku}\t${q}`)].join('\n'));
+}
+const sold = (order, fee, quantity = 1, ...more) => [['Order', order, 'ItemPrice', 'Principal', 20 * quantity, quantity, ...more],
+  ['Order', order, 'ItemFees', 'Commission', -3 * quantity, '', ...more], ['Order', order, 'ItemFees', 'FBAPerUnitFulfillmentFee', -fee * quantity, '', ...more]];
+const refund = (order, { price = 20, commission = 3, fee = 0.6 } = {}, ...more) => [['Refund', order, 'ItemPrice', 'Principal', -price, '', ...more],
+  ...(commission ? [['Refund', order, 'ItemFees', 'Commission', commission, '', ...more], ['Refund', order, 'ItemFees', 'RefundCommission', -fee, '', ...more]] : [])];
+const returned = (...orders) => readFile('returns.csv', ['return-date,order-id,sku,quantity,detailed-disposition', ...orders.map((o) => `2026-12-05,${o},mug,1,SELLABLE`)].join('\n'));
+const reimbursed = (...orders) => readFile('reimbursements.csv', ['approval-date,reimbursement-id,amazon-order-id,reason,sku', ...orders.map((o) => `2026-12-05,9,${o},CustomerReturn,MUG`)].join('\n'));
+const checked = (rows, ...files) => analyse([shop(rows), ...files]).checks;
+
+test('the example shop: what was planted is found, and nothing else', () => {
+  const { sizeFees, keptCommission, refundFees, neverBack } = analyse(everything()).checks;
+  assert.deepEqual(sizeFees.map((f) => [f.sku, f.usual, f.highest]), [['JAR-SPICE-6', 620, 745]]);
+  assert.equal(sizeFees[0].amount, sizeFees[0].units * 125);
+  assert.deepEqual([keptCommission.length, refundFees.length, neverBack.length], [1, 1, 2]);
+});
+
+test('a higher fulfilment fee is found per unit, not per order', () => {
+  const normal = Array.from({ length: 8 }, (_, i) => sold(`n${i}`, 4)).flat();
+  assert.deepEqual(checked([...normal, ...sold('two', 4, 2)]).sizeFees, []);
+  const [found] = checked([...normal, ...sold('two', 5.5, 2)]).sizeFees;
+  assert.deepEqual([found.usual, found.highest, found.units, found.of, found.amount], [400, 550, 2, 10, 300]);
+  assert.deepEqual(found.orders.map((o) => o.order), ['two']);
+});
+
+test('one odd low fee does not make all others look wrong, and countries are not compared', () => {
+  const normal = Array.from({ length: 20 }, (_, i) => sold(`n${i}`, 4)).flat();
+  assert.deepEqual(checked([...normal, ...sold('odd', 1)]).sizeFees, []);
+  assert.deepEqual(checked([...normal, ...Array.from({ length: 20 }, (_, i) => sold(`c${i}`, 6, 1, 'MUG', 'AFN', 'Amazon.ca')).flat()]).sizeFees, []);
+});
+
+test('a refund without the commission back is found, with what is missing', () => {
+  assert.deepEqual(checked([...sold('a', 4), ...refund('a')]).keptCommission, []);
+  const [found] = checked([...sold('a', 4), ...refund('a', { commission: 0 })]).keptCommission;
+  assert.deepEqual([found.order, found.amount, found.date], ['a', 300, '2026-12-01']);
+  assert.equal(checked(refund('older', { commission: 0 })).keptCommission[0].amount, null, 'the sale is not in the files');
+});
+
+test('a refund fee above 20% of the commission is found, only in USD', () => {
+  const rows = [...sold('a', 4), ...refund('a', { fee: 0.61 }), ...sold('b', 4), ...refund('b', { fee: 1.5 })];
+  assert.deepEqual(checked(rows).refundFees.map((f) => [f.order, f.amount]), [['b', 90]]);
+  assert.deepEqual(analyse([shop(rows, { currency: 'EUR' })]).checks.refundFees, []);
+});
+
+test('refunded and never returned needs both reports', () => {
+  const rows = ['back', 'paid', 'gone', 'goodwill', 'own'].flatMap((o) => sold(o, 4));
+  rows.push(...refund('back'), ...refund('paid'), ...refund('gone'), ...refund('goodwill', { price: 5, commission: 0.75, fee: 0.15 }), ...refund('own', {}, 'MUG', 'MFN'));
+  assert.deepEqual(checked(rows, returned('back'), reimbursed('paid')).neverBack.map((f) => [f.order, f.amount]), [['gone', 2000]]);
+  for (const files of [[], [returned('back')], [reimbursed('paid')]]) {
+    const r = analyse([shop(rows), ...files]);
+    assert.deepEqual(r.checks.neverBack, []);
+    assert.match(reportHtml(r), /add both the/);
+  }
+});
+
+test('the oldest refund comes first, also with German dates', () => {
+  const file = (date, order) => { const f = shop([...sold(order, 4), ...refund(order)], { date }); return { ...f, id: order }; };
+  const r = analyse([file('02.12.2026', 'late'), file('30.11.2026', 'early'), returned('x'), reimbursed('y')]);
+  assert.deepEqual(r.checks.neverBack.map((f) => f.order), ['early', 'late']);
+});
+
+test('the list for support has every order, and no text from a file runs as a formula or HTML', () => {
+  const r = analyse(everything());
+  const { sizeFees, keptCommission, refundFees, neverBack } = r.checks;
+  assert.equal(checksCsv(r).trim().split('\r\n').length, 1 + sizeFees[0].orders.length + keptCommission.length + refundFees.length + neverBack.length);
+  const bad = analyse([shop([...sold('<img src=x>', 4), ...refund('<img src=x>', { commission: 0 }), ...sold('=1+1', 4), ...refund('=1+1', { commission: 0 })])]);
+  assert.doesNotMatch(reportHtml(bad), /<img/);
+  assert.match(checksCsv(bad), /"'=1\+1"/);
+});
+
+test('without findings the page says so', () => {
+  assert.match(reportHtml(analyse([shop(sold('a', 4))])), /Nothing stands out in the fees and refunds of the settlement/);
 });

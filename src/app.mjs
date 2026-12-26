@@ -2,10 +2,10 @@
 import { decode, FileProblem } from './table.mjs';
 import { readFile } from './files.mjs';
 import { analyse } from './profit.mjs';
-import { costSheet, reportCsv, reportHtml } from './page.mjs';
+import { checksCsv, costSheet, reportCsv, reportHtml } from './page.mjs';
 
-const KINDS = { settlement: 'settlement', costs: 'product costs', ads: 'ads per product', terms: 'search words' };
-const EXAMPLE = ['settlement-1.txt', 'settlement-2.txt', 'product-costs.csv', 'advertised-products.csv', 'search-terms.csv'];
+const KINDS = { settlement: 'settlement', costs: 'product costs', ads: 'ads per product', terms: 'search words', returned: 'customer returns', reimbursed: 'reimbursements' };
+const EXAMPLE = ['settlement-1.txt', 'settlement-2.txt', 'product-costs.csv', 'advertised-products.csv', 'search-terms.csv', 'customer-returns.csv', 'reimbursements.csv'];
 
 const $ = (id) => document.getElementById(id);
 const own = new Map(); // file name -> what was read
@@ -90,7 +90,11 @@ for (const name of ['dragover', 'dragleave', 'drop']) {
 document.addEventListener('click', (event) => {
   const what = event.target.closest('[data-download]')?.dataset.download;
   if (!what) return;
-  const [name, content] = what === 'costs' ? ['product-costs.csv', costSheet(report)] : ['profit-per-product.csv', reportCsv(report)];
+  const [name, content] = {
+    costs: () => ['product-costs.csv', costSheet(report)],
+    checks: () => ['fees-to-check.csv', checksCsv(report)],
+    report: () => ['profit-per-product.csv', reportCsv(report)],
+  }[what]();
   const url = URL.createObjectURL(new Blob([content], { type: 'text/csv' }));
   Object.assign(document.createElement('a'), { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);

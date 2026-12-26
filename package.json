@@ -9,7 +9,7 @@
   },
   "scripts": {
     "demo": "node demo/make-data.mjs",
-    "check": "node cli.mjs demo/settlement-1.txt demo/settlement-2.txt demo/product-costs.csv demo/advertised-products.csv demo/search-terms.csv",
+    "check": "node cli.mjs demo/settlement-1.txt demo/settlement-2.txt demo/product-costs.csv demo/advertised-products.csv demo/search-terms.csv demo/customer-returns.csv demo/reimbursements.csv",
     "start": "node serve.mjs",
     "test": "node --test \"test/*.test.mjs\""
   },

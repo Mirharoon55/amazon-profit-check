@@ -1,6 +1,7 @@
 // From the lines of the settlement to the profit per product. Every line is counted exactly once, so the way from
 // the bank payout to the profit adds up to the cent (see `bridge`).
 import { FileProblem } from './table.mjs';
+import { check } from './checks.mjs';
 
 const RETURNS = /refund|chargeback|a-to-z|guarantee/i;
 const ACCOUNT_FEES = /storage|subscription|removal|disposal|inbound|placement|prep|label|coupon|deal|transport|service ?fee/i;
@@ -100,6 +101,7 @@ export function analyse(files, { minClicks = 10 } = {}) {
     ].filter((step) => step.amount !== 0),
     words: words(of(files, 'terms').flatMap((f) => f.terms), minClicks),
     minClicks,
+    checks: check(files, settlements, (sku) => costs.get(sku.toLowerCase())?.name || sku),
     notes,
   };
 }

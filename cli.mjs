@@ -9,7 +9,7 @@ import { analyse } from './src/profit.mjs';
 const args = process.argv.slice(2);
 const paths = args.filter((arg) => arg !== '--json');
 if (!paths.length) {
-  console.error('Usage: node cli.mjs <settlement.txt> <product-costs.csv> [advertised-products.csv] [search-terms.csv] [--json]');
+  console.error('Usage: node cli.mjs <settlement.txt> <product-costs.csv> [advertised-products.csv] [search-terms.csv] [customer-returns.csv reimbursements.csv] [--json]');
   process.exit(2);
 }
 
@@ -31,5 +31,10 @@ function print(r) {
   console.log(`\nPaid to the bank: ${money(r.paid)}\nReal profit:      ${r.profit === null ? 'needs the product costs' : money(r.profit)}`);
   for (const w of r.words.neverSold) console.log(`Never sold: "${w.term}" ${w.clicks} clicks, ${money(w.spend)}`);
   for (const w of r.words.costMoreThanSold) console.log(`Cost more than it sold: "${w.term}" ${money(w.spend)} for sales of ${money(w.sales)}`);
+  const { sizeFees, keptCommission, refundFees, neverBack } = r.checks;
+  for (const f of sizeFees) console.log(`Check the fulfilment fee: ${f.name}, ${money(f.usual)} to ${money(f.highest)} per unit, ${money(f.amount)} more on ${f.units} of ${f.of} units`);
+  for (const [what, list] of [['No commission back', keptCommission], ['Refund fee too high', refundFees], ['Refunded, never returned', neverBack]]) {
+    for (const f of list) console.log(`${what}: order ${f.order}, ${f.name}, ${f.amount === null ? 'amount not known' : money(f.amount)}`);
+  }
   for (const note of r.notes) console.log(`Note: ${note}`);
 }

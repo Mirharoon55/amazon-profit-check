@@ -1,0 +1,2 @@
+approval-date,reimbursement-id,case-id,amazon-order-id,reason,sku,fnsku,asin,product-name,condition,currency-unit,amount-per-unit,amount-total,quantity-reimbursed-cash,quantity-reimbursed-inventory,quantity-reimbursed-total,original-reimbursement-id,original-reimbursement-type
+2026-12-19T10:00:00+00:00,80000000001,,000-4922228-4369211,CustomerReturn,MUG-BAMBOO,,,"Tea mug with bamboo lid",Sellable,USD,5.10,10.20,2,0,2,,

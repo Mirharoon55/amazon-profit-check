@@ -11,6 +11,8 @@ export function readFile(name, text) {
     }
     if (has(/^customer-search-term$/)) return { name, kind: 'terms', terms: searchTerms(table) };
     if (has(/^advertised-sku$/)) return { name, kind: 'ads', spend: adSpend(table) };
+    if (has(/^reimbursement-id$/)) return { name, kind: 'reimbursed', items: orderItems(table, /^amazon-order-id$/, 'amazon-order-id') };
+    if (has(/^return-date$/) && has(/^detailed-disposition$/)) return { name, kind: 'returned', items: orderItems(table, /^(amazon-)?order-id$/, 'order-id') };
     if (has(/^(seller-)?sku$/) && has(/cost/)) return { name, kind: 'costs', costs: costs(table) };
     throw new FileProblem(`This report is not known here. Its columns: ${table.headers.slice(0, 8).join(', ') || 'none'}.`);
   } catch (error) {
@@ -33,6 +35,9 @@ function settlement(table) {
     amount: column(table, /^amount$/, 'amount'),
     sku: column(table, /^sku$/, 'sku'),
     quantity: column(table, /^quantity-purchased$/, 'quantity-purchased'),
+    marketplace: column(table, /^marketplace-name$/),
+    fulfillment: column(table, /^fulfillment-id$/),
+    date: column(table, /^posted-date$/),
   };
   // The first row holds the total of the settlement, every other row one amount.
   const isTotal = (row) => get.total(row) !== '' && get.transaction(row) === '';
@@ -54,11 +59,23 @@ function settlement(table) {
       amount: money(get.amount(row)),
       sku: get.sku(row),
       quantity: Number(get.quantity(row)) || 0,
+      marketplace: get.marketplace?.(row) ?? '',
+      fulfillment: get.fulfillment?.(row) ?? '',
+      date: isoDay(get.date?.(row)),
     })),
   };
 }
 
 const day = (text = '') => /^\S{8,10}(?=[T ]|$)/.exec(text)?.[0].replace(/T.*/, '') ?? text;
+
+// 06.12.2026 becomes 2026-12-06, so that dates can be sorted. Any other style stays as it is.
+const isoDay = (text) => day(text).replace(/^(\d{2})\.(\d{2})\.(\d{4})$/, '$3-$2-$1');
+
+function orderItems(table, orderColumn, label) {
+  const order = column(table, orderColumn, label);
+  const sku = column(table, /^sku$/, 'sku');
+  return table.rows.map((row) => ({ order: order(row), sku: sku(row) }));
+}
 
 function searchTerms(table) {
   const term = column(table, /^customer-search-term$/, 'Customer Search Term');
